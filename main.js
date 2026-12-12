@@ -726,7 +726,7 @@ const GAME_SWF_LOCAL_URL = "game.swf";
 async function getGameSwfUrl() {
     if (window.__wantLockstepSwf) {
         window.__loadedSwfKind = 'lockstep';
-        return 'game-lockstep.swf?v=1';
+        return 'game-lockstep.swf?v=2';
     }
     window.__loadedSwfKind = 'normal';
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';

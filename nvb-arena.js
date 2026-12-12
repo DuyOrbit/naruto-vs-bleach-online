@@ -1720,9 +1720,33 @@
         const p2A = d.p2Assist ? findChar(d.p2Assist) : null;
         const selObj = findChar(d.selectedCandidate) || p1Main;
 
+        const getInitials = (name) => {
+            const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+            if (!parts.length) return '?';
+            if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+            return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+        };
+
+        const renderAvatar = (c, opts = {}) => {
+            const name = c?.name || opts.fallbackName || '?';
+            const uni = c?.universe || opts.universe || 'other';
+            const raw = c?.avatar || '';
+            const m = raw.match(/^assets\/avatars\/([^/?#]+)\.png$/i);
+            const hdSrc = m ? `assets/avatars/hd/${m[1]}.webp` : raw;
+            const pngFallback = m ? raw : '';
+            const loading = opts.eager ? 'eager' : 'lazy';
+            const focusY = c?.focusY || '20%';
+            const initials = esc(getInitials(name));
+            const onErr = "if(this.dataset.fallback&&!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src=this.dataset.fallback;}else{this.style.display='none';if(this.parentElement)this.parentElement.classList.add('is-fallback');}";
+            const imgTag = hdSrc
+                ? `<img loading="${loading}" src="${esc(hdSrc)}" data-fallback="${esc(pngFallback)}" alt="${esc(opts.alt ?? name)}" style="--focus-y:${focusY}" onerror="${onErr}">`
+                : '';
+            return `<div class="nvb-avatar-box ${hdSrc ? '' : 'is-fallback'} ${opts.boxClass || ''}" data-universe="${esc(uni)}">${imgTag}<span class="nvb-avatar-fallback" aria-hidden="true">${initials}</span></div>`;
+        };
+
         const renderBans = (bans, count = 3) => Array.from({ length: count }, (_, i) => {
             const c = bans[i] ? findChar(bans[i]) : null;
-            return `<div class="nvb-ban-slot">${c ? `<img src="${c.avatar}" alt="${c.name}"><div class="nvb-ban-tag">╱ CẤM</div>` : '+'}</div>`;
+            return `<div class="nvb-ban-slot">${c ? `${renderAvatar(c, { eager: true })}<div class="nvb-ban-tag">╱ CẤM</div>` : '+'}</div>`;
         }).join('');
 
         const stepsHtml = isFree ? '' : (showAssist ? `
@@ -1784,7 +1808,7 @@
                 <div>
                     <div style="font-size:10px;font-weight:700;color:var(--nvb-gold);margin-bottom:8px">TƯỚNG CHÍNH (${d.p1Picks.length})</div>
                     <div class="nvb-pick-card" id="nvbSlotP1Main" role="button" tabindex="0">
-                        <img src="${p1Main?.avatar || 'assets/avatars/naruto.png'}" alt="">
+                        ${renderAvatar(p1Main, { eager: true, fallbackName: 'NARUTO', universe: 'naruto', alt: '' })}
                         <div class="nvb-pick-info">
                             <strong>${(p1Main?.name || 'NARUTO').toUpperCase()}</strong>
                             <span>${(d.phase === 'pick' && !d.p1Locked) || d.phase === 'ban' || isFree ? 'Đang chọn…' : '✓ Đã khóa'}</span>
@@ -1801,7 +1825,7 @@
                 <div>
                     <div style="font-size:10px;font-weight:700;color:var(--nvb-muted);margin-bottom:8px">TƯỚNG HỖ TRỢ</div>
                     <div class="nvb-assist-slot" id="nvbSlotP1Assist" role="button" tabindex="0">
-                        ${p1A ? `<img src="${p1A.avatar}" alt=""><div><strong style="font-size:12px">${p1A.name}</strong><div style="font-size:10px;color:var(--nvb-mint)">✓ Đã chọn</div></div>`
+                        ${p1A ? `${renderAvatar(p1A, { eager: true, alt: '' })}<div><strong style="font-size:12px">${p1A.name}</strong><div style="font-size:10px;color:var(--nvb-mint)">✓ Đã chọn</div></div>`
                             : `<span style="font-size:26px;color:var(--nvb-muted)">+</span><div><div style="font-size:12px;font-weight:500;color:var(--nvb-muted)">Chưa lựa chọn</div><div style="font-size:9px;color:var(--nvb-muted)">Chọn nhân vật phụ</div></div>`}
                     </div>
                 </div>` : ''}
@@ -1842,7 +1866,8 @@
                         else if (isP2) { cls = 'picked-p2'; badge = `<div class="nvb-tile-status p2">ĐỐI THỦ</div>`; }
                         return `
                         <button class="nvb-char-tile ${cls}" data-id="${c.id}" ${isBanned ? 'disabled' : ''}>
-                            <img loading="lazy" src="${c.avatar}" alt="${c.name}">
+                            ${renderAvatar(c, { eager: false })}
+                            ${isBanned ? '<span class="nvb-ban-x" aria-hidden="true"></span>' : ''}
                             ${badge}
                             <div class="nvb-char-tile-name">${c.name}</div>
                         </button>`;
@@ -1866,7 +1891,7 @@
                     <div style="font-size:10px;font-weight:700;color:var(--nvb-cyan);margin-bottom:8px">TƯỚNG CHÍNH (${d.p2Picks.length})</div>
                     <div class="nvb-pick-card">
                         ${revealP2Main ? `
-                        <img src="${p2Main?.avatar || 'assets/avatars/ichigo.png'}" alt="">
+                        ${renderAvatar(p2Main, { eager: true, fallbackName: 'ICHIGO', universe: 'bleach', alt: '' })}
                         <div class="nvb-pick-info">
                             <strong>${(p2Main?.name || 'ICHIGO').toUpperCase()}</strong>
                             <span>✓ Đã khóa</span>
@@ -1889,7 +1914,7 @@
                 <div>
                     <div style="font-size:10px;font-weight:700;color:var(--nvb-muted);margin-bottom:8px">TƯỚNG HỖ TRỢ</div>
                     <div class="nvb-assist-slot">
-                        ${revealP2Assist && p2A ? `<img src="${p2A.avatar}" alt=""><div><strong style="font-size:12px">${p2A.name}</strong><div style="font-size:10px;color:var(--nvb-cyan)">✓ Đã khóa</div></div>`
+                        ${revealP2Assist && p2A ? `${renderAvatar(p2A, { eager: true, alt: '' })}<div><strong style="font-size:12px">${p2A.name}</strong><div style="font-size:10px;color:var(--nvb-cyan)">✓ Đã khóa</div></div>`
                             : `<span style="font-size:22px;color:var(--nvb-cyan);font-weight:900">?</span><div><div style="font-size:12px;font-weight:500;color:var(--nvb-muted)">${isBlindAssist ? 'Đang chọn mù (Ẩn)' : 'Chưa mở'}</div><div style="font-size:9px;color:var(--nvb-muted)">Mở sau khi khóa</div></div>`}
                     </div>
                 </div>` : ''}
@@ -1905,7 +1930,8 @@
                 <span style="font-size:11px;font-weight:500;color:var(--nvb-cyan)">${d.phase === 'ready' || isFree ? 'Sẵn sàng vào đấu trường!' : 'Đang trong phiên Cấm & Chọn'}</span>
                 <button class="nvb-btn-gold" id="nvbConfirmDraftBtn" style="min-width:244px;justify-content:center" ${confirmDisabled ? 'disabled' : ''}>${confirmDisabled ? confirmWaitLabel : confirmLabel}</button>
             </div>
-        </div>`;
+        </div>
+        <div class="nvb-collab-credit">Hình ảnh nhân vật © Masashi Kishimoto / Shueisha, Studio Pierrot (Naruto) · © Tite Kubo / Shueisha, Studio Pierrot (Bleach) — sử dụng theo thỏa thuận hợp tác.</div>`;
     }
 
     function renderGuideView() {

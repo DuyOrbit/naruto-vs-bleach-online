@@ -2564,6 +2564,19 @@ function closePeerSession() {
 // ==========================================
 // API MẠNG CHO GIAO DIỆN NVB ARENA
 // ==========================================
+// Báo server mình rời phòng + heartbeat để số "đang chơi" chính xác
+function nvbSendRoomLeave() {
+    if (!currentHttpRoomId) return;
+    const body = JSON.stringify({ roomId: currentHttpRoomId, role: myRole });
+    try { navigator.sendBeacon('/api/room/leave', body); }
+    catch (_) { fetch('/api/room/leave', { method: 'POST', body, keepalive: true }).catch(() => {}); }
+}
+window.addEventListener('pagehide', nvbSendRoomLeave);
+setInterval(() => {
+    if (!currentHttpRoomId) return;
+    fetch('/api/room/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: currentHttpRoomId }) }).catch(() => {});
+}, 30000);
+
 window.NvbNet = {
     get role() { return myRole; },
     get roomId() { return currentHttpRoomId; },
@@ -2603,6 +2616,7 @@ window.NvbNet = {
         await setupHostWebRtc();
     },
     leave() {
+        nvbSendRoomLeave();
         closePeerSession();
         currentHttpRoomId = null;
         myRole = null;

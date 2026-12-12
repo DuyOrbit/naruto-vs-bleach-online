@@ -136,6 +136,24 @@ app.get('/api/room/poll', asyncRoute(async (req, res) => {
     }
 }));
 
+// Heartbeat: client đang ở trong phòng gọi 30s/lần để được tính là "đang chơi"
+app.post('/api/room/heartbeat', asyncRoute(async (req, res) => {
+    const { roomId } = req.body || {};
+    if (!isValidRoomId(roomId)) return res.status(400).json({ error: 'Mã phòng không hợp lệ' });
+    await store.touchRoom(roomId);
+    res.json({ ok: true });
+}));
+
+// Rời phòng: host rời => xoá phòng ngay (không chờ hết hạn 30 phút)
+app.post('/api/room/leave', express.text({ type: '*/*' }), asyncRoute(async (req, res) => {
+    let body = req.body || {};
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch (_) { body = {}; } }
+    const { roomId, role } = body;
+    if (!isValidRoomId(roomId)) return res.status(400).json({ error: 'Mã phòng không hợp lệ' });
+    if (role === 'host' && store.deleteRoom) await store.deleteRoom(roomId);
+    res.json({ ok: true });
+}));
+
 // ==========================================
 // QUICK MATCH (GHÉP TRẬN NGẪU NHIÊN)
 // ==========================================

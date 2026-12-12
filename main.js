@@ -216,7 +216,7 @@ const FLASH_NATIVE_KEYS = {
 // 2. CÁC OPTION ĐIỀU KHIỂN CHO NGƯỜI DÙNG
 // ==========================================
 const KEY_PRESETS = {
-    // Kiểu 1: 4 Mũi tên + Đánh CHỮ JKLUIO (100% đánh bằng chữ, tối ưu nhất cho Laptop không có phím số)
+    // Kiểu 2: 4 Mũi tên + Đánh CHỮ JKLUIO (100% đánh bằng chữ, tối ưu nhất cho Laptop không có phím số)
     option_arrows_letters: {
         UP:     { code: 'ArrowUp', display: '↑' },
         DOWN:   { code: 'ArrowDown', display: '↓' },
@@ -229,7 +229,7 @@ const KEY_PRESETS = {
         ULTI:   { code: 'KeyI', display: 'I' },
         ASSIST: { code: 'KeyO', display: 'O' }
     },
-    // Kiểu 2: Bộ phím CHỮ WASD + JKLUIO (Chuẩn đối kháng 100% Chữ)
+    // Kiểu 1: Bộ phím CHỮ WASD + JKLUIO (Chuẩn đối kháng 100% Chữ)
     option_wasd: {
         UP:     { code: 'KeyW', display: 'W' },
         DOWN:   { code: 'KeyS', display: 'S' },
@@ -409,7 +409,7 @@ function saveGamepadConfig(cfg) {
 let userKeyBindings = loadKeyBindings();
 
 function loadKeyBindings() {
-    const saved = localStorage.getItem('bvn_user_keybindings_v5');
+    const saved = localStorage.getItem('bvn_user_keybindings_v6');
     if (saved) {
         try {
             return JSON.parse(saved);
@@ -422,15 +422,15 @@ function loadKeyBindings() {
     // - P2: 4 Mũi tên (↑ ↓ ← →) + Đánh CHỮ (J K L U I O) (100% Chữ, tối ưu cho Laptop!)
     return {
         p1Preset: 'option_wasd',
-        p2Preset: 'option_arrows_letters',
+        p2Preset: 'option_wasd',
         p1: JSON.parse(JSON.stringify(KEY_PRESETS.option_wasd)),
-        p2: JSON.parse(JSON.stringify(KEY_PRESETS.option_arrows_letters))
+        p2: JSON.parse(JSON.stringify(KEY_PRESETS.option_wasd))
     };
 }
 
 function saveKeyBindings(bindings) {
     userKeyBindings = bindings;
-    localStorage.setItem('bvn_user_keybindings_v5', JSON.stringify(bindings));
+    localStorage.setItem('bvn_user_keybindings_v6', JSON.stringify(bindings));
     renderGuides();
     syncHudKeyLabels();
 }
@@ -3359,12 +3359,12 @@ btnResetDefaultKeys.addEventListener('click', () => {
             renderGamepadBindings();
         }
     } else {
-        if (confirm("Khôi phục về mặc định chuẩn: P1 dùng WASD + JKLUIO, P2 dùng 4 Mũi tên + Chữ JKLUIO?")) {
+        if (confirm("Khôi phục về mặc định chuẩn: cả P1 và P2 dùng Kiểu 1 (WASD + JKLUIO)?")) {
             tempBindings = {
                 p1Preset: 'option_wasd',
-                p2Preset: 'option_arrows_letters',
+                p2Preset: 'option_wasd',
                 p1: JSON.parse(JSON.stringify(KEY_PRESETS.option_wasd)),
-                p2: JSON.parse(JSON.stringify(KEY_PRESETS.option_arrows_letters))
+                p2: JSON.parse(JSON.stringify(KEY_PRESETS.option_wasd))
             };
             if (presetSelect) presetSelect.value = tempBindings[editingKeyGroup + 'Preset'];
             renderModalBindings();

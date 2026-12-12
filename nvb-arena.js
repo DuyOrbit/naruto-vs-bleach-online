@@ -41,7 +41,8 @@
             p2Assist: null,
             selectedCandidate: '鸣人',
             p1Locked: false,
-            p2Locked: false
+            p2Locked: false,
+            banTurn: 0
         },
         tceamCatalog: null
     };
@@ -144,6 +145,7 @@
         state.draft.selectedCandidate = firstP1;
         state.draft.p1Locked = false;
         state.draft.p2Locked = false;
+        state.draft.banTurn = 0;
         if (!isFree) startDraftTimer();
         else stopTimer();
     }
@@ -166,8 +168,90 @@
         if (picked) p2List.push(picked);
     }
 
+    // ===== CẤM LẦN LƯỢT CÔNG KHAI (online) =====
+    // Tướng chính: Host cấm trước (H,G,H,G,H,G). Hỗ trợ: Guest cấm trước (G,H,G,H).
+    function banOrder(phase) {
+        if (phase === 'ban') return ['host', 'guest', 'host', 'guest', 'host', 'guest'];
+        if (phase === 'assist_ban') return ['guest', 'host', 'guest', 'host'];
+        return [];
+    }
+    function isSeqBanPhase() {
+        const ph = state.draft.phase;
+        return state.net.online && (ph === 'ban' || ph === 'assist_ban');
+    }
+    function banTurnRole() { return banOrder(state.draft.phase)[state.draft.banTurn || 0] || null; }
+    function isMyBanTurn() {
+        const r = banTurnRole();
+        return !!r && (r === 'host') === !!state.net.isHost;
+    }
+    function banPoolAndTaken() {
+        const d = state.draft;
+        const isA = d.phase === 'assist_ban';
+        return {
+            pool: isA ? getAssists() : getFighters(),
+            taken: new Set(isA ? [...d.p1AssistBans, ...d.p2AssistBans] : [...d.p1Bans, ...d.p2Bans])
+        };
+    }
+    // Người đang tới lượt gửi 1 lệnh cấm
+    function submitMyBan() {
+        const d = state.draft;
+        if (!isSeqBanPhase() || !isMyBanTurn() || d.p1Locked) return;
+        const { pool, taken } = banPoolAndTaken();
+        let id = d.selectedCandidate;
+        if (!id || taken.has(id) || !pool.some(c => c.id === id)) id = pickRandomFromPool(pool, taken);
+        if (!id) return;
+        d.p1Locked = true; // chặn bấm 2 lần, sẽ mở lại khi nhận trạng thái mới
+        stopTimer();
+        if (state.net.isHost) hostApplyBan('host', id, d.phase, d.banTurn);
+        else { netSend({ type: 'arena_ban', phase: d.phase, turn: d.banTurn, id }); render(); }
+    }
+    // Host (trọng tài): áp dụng 1 lệnh cấm, chuyển lượt / chuyển bước, phát trạng thái
+    function hostApplyBan(role, id, phase, turn) {
+        const d = state.draft;
+        if (phase !== d.phase || turn !== d.banTurn || banTurnRole() !== role) return;
+        const { pool, taken } = banPoolAndTaken();
+        if (!id || taken.has(id) || !pool.some(c => c.id === id)) id = pickRandomFromPool(pool, taken);
+        if (!id) return;
+        const isA = phase === 'assist_ban';
+        const list = role === 'host' ? (isA ? d.p1AssistBans : d.p1Bans) : (isA ? d.p2AssistBans : d.p2Bans);
+        list.push(id);
+        d.banTurn++;
+        const c = findChar(id);
+        sysChat(`${role === 'host' ? 'Chủ phòng' : 'Khách'} cấm ${c ? c.name : id}`);
+        if (d.banTurn >= banOrder(phase).length) {
+            d.banTurn = 0;
+            if (!isA) {
+                const banned = new Set([...d.p1Bans, ...d.p2Bans]);
+                const avail = getFighters().filter(f => !banned.has(f.id));
+                d.p1Picks = d.p1Picks.filter(x => !banned.has(x));
+                d.p2Picks = d.p2Picks.filter(x => !banned.has(x));
+                if (!d.p1Picks.length && avail[0]) d.p1Picks = [avail[0].id];
+                if (!d.p2Picks.length && avail[1]) d.p2Picks = [avail[1].id];
+                d.phase = 'pick';
+            } else {
+                const banned = new Set([...d.p1AssistBans, ...d.p2AssistBans]);
+                const avail = getAssists().filter(a => !banned.has(a.id));
+                d.p1Assist = avail[0]?.id || null;
+                d.p2Assist = avail[1]?.id || avail[0]?.id || null;
+                d.phase = 'assist_pick';
+            }
+        }
+        state.net.locks = { host: null, guest: null };
+        const canon = canonicalFromLocal();
+        applyCanonical(canon);
+        netSend({ type: 'arena_draft', draft: canon });
+        startDraftTimer();
+        render();
+    }
+
     function handleConfirmAction() {
         const d = state.draft;
+        if (isSeqBanPhase()) {
+            if (isMyBanTurn()) { submitMyBan(); return; }
+            // Host: khách hết giờ mà không cấm (mất mạng...) => cấm ngẫu nhiên giúp sau 3s ân hạn
+            if (state.net.isHost && d.timer <= -3) hostApplyBan('guest', null, d.phase, d.banTurn);
+            return;
+        }
         if (d.phase === 'free') { launchIntoGame(); return; }
         if (d.phase === 'ready') {
             if (state.net.online) onlineLaunch(); // chỉ chủ phòng xuất trận
@@ -382,7 +466,7 @@
     // Trạng thái chuẩn (góc nhìn Host) -> góc nhìn máy này
     function canonicalFromLocal() {
         const d = state.draft;
-        const out = { phase: d.phase };
+        const out = { phase: d.phase, banTurn: d.banTurn || 0 };
         DRAFT_KEYS.forEach(k => {
             const mine = d['p1' + k], opp = d['p2' + k];
             const copy = v => Array.isArray(v) ? v.slice() : v;
@@ -394,6 +478,7 @@
     function applyCanonical(c) {
         const d = state.draft;
         d.phase = c.phase;
+        d.banTurn = c.banTurn || 0;
         DRAFT_KEYS.forEach(k => {
             const a = c['p1' + k], b = c['p2' + k];
             if (state.net.isHost) { d['p1' + k] = a; d['p2' + k] = b; }
@@ -403,6 +488,7 @@
         d.p2Locked = false;
         d.tab = (d.phase === 'assist_ban' || d.phase === 'assist_pick') ? 'assist' : 'fighter';
         d.selectedCandidate = d.tab === 'assist' ? (d.p1Assist || null) : (d.p1Picks[0] || null);
+        if (d.phase === 'ban' || d.phase === 'assist_ban') d.selectedCandidate = null; // không chọn sẵn => tránh cấm nhầm
     }
 
     function netSend(msg) {
@@ -438,9 +524,7 @@
     function revealedCanonical() {
         const c = canonicalFromLocal();
         const ph = c.phase;
-        if (ph === 'ban') { c.p1Bans = []; c.p2Bans = []; }
         if (ph === 'ban' || ph === 'pick') { c.p1Picks = []; c.p2Picks = []; }
-        if (ph === 'assist_ban') { c.p1AssistBans = []; c.p2AssistBans = []; }
         if (ph === 'ban' || ph === 'pick' || ph === 'assist_ban' || ph === 'assist_pick') { c.p1Assist = null; c.p2Assist = null; }
         return c;
     }
@@ -721,6 +805,11 @@
                 startDraftTimer();
                 render();
             })();
+            return;
+        }
+
+        if (m.type === 'arena_ban' && net.isHost) {
+            hostApplyBan('guest', m.id, m.phase, m.turn);
             return;
         }
 
@@ -1687,7 +1776,14 @@
             return c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q);
         });
 
-        const phaseText = isFree
+        const seqBan = isSeqBanPhase();
+        const myTurn = seqBan && isMyBanTurn();
+        const banTotal = banOrder(d.phase).length;
+        const phaseText = seqBan
+            ? (myTurn
+                ? `LƯỢT CỦA BẠN — chọn 1 ${d.phase === 'assist_ban' ? 'nhân vật phụ' : 'tướng'} để cấm (lượt ${(d.banTurn || 0) + 1}/${banTotal})`
+                : `Đối thủ đang cấm... (lượt ${(d.banTurn || 0) + 1}/${banTotal}) — cấm công khai, bạn sẽ thấy ngay`)
+            : isFree
             ? 'Chế độ Luyện tập / Chơi đơn — Chọn tướng tự do rồi bấm Xuất trận'
             : d.phase === 'ban'
                 ? `Lần lượt cấm 3 tướng chính (${d.p1Bans.length}/3)`
@@ -1712,8 +1808,9 @@
                             : 'XUẤT TRẬN →';
 
         const isOnlineDraft = state.net.online && !isFree;
-        const confirmDisabled = isOnlineDraft && (d.p1Locked || (d.phase === 'ready' && !state.net.isHost));
-        const confirmWaitLabel = d.phase === 'ready' ? 'CHỜ CHỦ PHÒNG XUẤT TRẬN…' : 'ĐÃ KHÓA — CHỜ ĐỐI THỦ…';
+        const confirmDisabled = isOnlineDraft && (d.p1Locked || (d.phase === 'ready' && !state.net.isHost) || (seqBan && !myTurn));
+        const confirmWaitLabel = d.phase === 'ready' ? 'CHỜ CHỦ PHÒNG XUẤT TRẬN…' : (seqBan && !myTurn) ? 'LƯỢT ĐỐI THỦ CẤM…' : 'ĐÃ KHÓA — CHỜ ĐỐI THỦ…';
+        const seqBanLabel = (() => { const c = d.selectedCandidate && findChar(d.selectedCandidate); const ok = c && !banPoolAndTaken().taken.has(c.id); return ok ? `CẤM ${c.name.toUpperCase()} →` : 'CẤM (ngẫu nhiên nếu chưa chọn) →'; })();
         const p1Main = findChar(d.p1Picks[0]) || fighters[0];
         const p2Main = findChar(d.p2Picks[0]) || fighters[1];
         const p1A = d.p1Assist ? findChar(d.p1Assist) : null;
@@ -1928,7 +2025,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:24px">
                 <span style="font-size:11px;font-weight:500;color:var(--nvb-cyan)">${d.phase === 'ready' || isFree ? 'Sẵn sàng vào đấu trường!' : 'Đang trong phiên Cấm & Chọn'}</span>
-                <button class="nvb-btn-gold" id="nvbConfirmDraftBtn" style="min-width:244px;justify-content:center" ${confirmDisabled ? 'disabled' : ''}>${confirmDisabled ? confirmWaitLabel : confirmLabel}</button>
+                <button class="nvb-btn-gold" id="nvbConfirmDraftBtn" style="min-width:244px;justify-content:center" ${confirmDisabled ? 'disabled' : ''}>${confirmDisabled ? confirmWaitLabel : (seqBan ? seqBanLabel : confirmLabel)}</button>
             </div>
         </div>
         <div class="nvb-collab-credit">Hình ảnh nhân vật © Masashi Kishimoto / Shueisha, Studio Pierrot (Naruto) · © Tite Kubo / Shueisha, Studio Pierrot (Bleach) — sử dụng theo thỏa thuận hợp tác.</div>`;
@@ -2210,6 +2307,14 @@
                 const id = tile.dataset.id;
                 const d = state.draft;
                 if (d.p1Locked || d.phase === 'ready') return;
+                if (isSeqBanPhase()) {
+                    if (!isMyBanTurn()) return;
+                    const { taken } = banPoolAndTaken();
+                    if (taken.has(id)) return;
+                    d.selectedCandidate = id;
+                    render();
+                    return;
+                }
                 d.selectedCandidate = id;
                 if (d.phase === 'ban') {
                     const idx = d.p1Bans.indexOf(id);
